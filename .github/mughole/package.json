@@ -1,0 +1,9 @@
+{
+  "name": "mughole-notifications",
+  "private": true,
+  "type": "module",
+  "description": "Envoi des notifications de MUGHole OS quand l'app est fermée (n'a rien à voir avec le projet Flutter de ce dépôt).",
+  "dependencies": {
+    "web-push": "3.6.7"
+  }
+}

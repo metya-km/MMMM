@@ -1,0 +1,60 @@
+# Notifications de MUGHole OS quand l'app est fermée.
+# Réglage dans l'app : Paramètres → Mes notifications → « Notifications app fermée ».
+# Ce fichier ne touche pas au projet Flutter de ce dépôt.
+name: MUGHole OS — notifications
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *' # toutes les 15 minutes
+  workflow_dispatch:
+    inputs:
+      test:
+        description: Envoyer tout de suite une notification de test
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mughole-notifications
+  cancel-in-progress: false
+
+jobs:
+  envoyer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/mughole
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Préparer
+        working-directory: .github/mughole
+        run: npm install --no-audit --no-fund --loglevel=error
+
+      - name: Retrouver l’heure du dernier passage
+        uses: actions/cache/restore@v4
+        with:
+          path: .github/mughole/state.json
+          key: mughole-etat-${{ github.run_id }}
+          restore-keys: mughole-etat-
+
+      - name: Envoyer les rappels
+        working-directory: .github/mughole
+        env:
+          MUGHOLE_PUSH: ${{ secrets.MUGHOLE_PUSH }}
+          TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.test && 'true' || 'false' }}
+          STATE_FILE: state.json
+        run: node push-send.mjs
+
+      - name: Garder l’heure de ce passage
+        if: always() && hashFiles('.github/mughole/state.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .github/mughole/state.json
+          key: mughole-etat-${{ github.run_id }}

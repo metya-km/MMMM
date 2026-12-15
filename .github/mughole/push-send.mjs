@@ -13,7 +13,11 @@ const raw = process.env.MUGHOLE_PUSH || '';
 const test = process.env.TEST === 'true';
 const blobs = raw.split(/\s+/).filter((b) => b.startsWith('MUGHOLE1.'));
 if (!blobs.length) {
-  console.log('Aucune clé de notifications dans le secret MUGHOLE_PUSH : rien à envoyer.');
+  console.log(
+    raw.trim()
+      ? 'Le secret MUGHOLE_PUSH ne contient pas de clé valide (une clé commence par « MUGHOLE1. ») : rien à envoyer. Dans l’app, touche « Copier ma clé » puis remplace la valeur du secret.'
+      : 'Aucune clé de notifications dans le secret MUGHOLE_PUSH (secret absent ou vide) : rien à envoyer.',
+  );
   process.exit(0);
 }
 

@@ -1,4 +1,5 @@
 # Notifications de MUGHole OS quand l'app est fermée.
+
 # Réglage dans l'app : Paramètres → Mes notifications → « Notifications app fermée ».
 # Ce fichier ne touche pas au projet Flutter de ce dépôt.
 name: MUGHole OS — notifications

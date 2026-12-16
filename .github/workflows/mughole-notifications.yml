@@ -5,7 +5,7 @@ name: MUGHole OS — notifications
 
 on:
   schedule:
-    - cron: '7,22,37,52 * * * *' # toutes les 15 minutes
+    - cron: '4,19,34,49 * * * *' # toutes les 15 minutes
   workflow_dispatch:
     inputs:
       test:

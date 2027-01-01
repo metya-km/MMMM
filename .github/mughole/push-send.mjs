@@ -7,7 +7,9 @@ import fs from 'node:fs';
 import webpush from 'web-push';
 
 const DEFAULT_WINDOW = 20; // minutes, si aucun passage précédent n'est connu
-const MAX_WINDOW = 120; // jamais de rattrapage au-delà de 2 h (pas de vieux rappels après une panne)
+const MAX_WINDOW = 600; // GitHub passe en réalité toutes les 3 à 8 h : on rattrape jusqu'à 10 h, mais un seul rappel (le dernier)
+const LATE = 20; // au-delà de 20 min, c'est un rattrapage
+const QUIET = [23 * 60, 7 * 60]; // jamais de rattrapage entre 23 h et 7 h
 const STATE_FILE = process.env.STATE_FILE || '';
 const raw = process.env.MUGHOLE_PUSH || '';
 const test = process.env.TEST === 'true';
@@ -54,11 +56,16 @@ for (const b of blobs) {
   const nowMin = Number(parts.hour) * 60 + Number(parts.minute);
   const due = test
     ? [{ id: 'test', title: 'Test MUGHole OS', body: 'Les notifications arrivent même app fermée. 💛' }]
-    : (c.slots || []).filter((s) => {
-        const [h, m] = String(s.time).split(':').map(Number);
-        // rappel dû si son heure est dans ]passage précédent ; maintenant]
-        return (nowMin - (h * 60 + m) + 1440) % 1440 < WINDOW;
-      });
+    : (c.slots || [])
+        .map((s) => {
+          const [h, m] = String(s.time).split(':').map(Number);
+          return { s, late: (nowMin - (h * 60 + m) + 1440) % 1440 };
+        })
+        // rappel dû si son heure est dans ]passage précédent ; maintenant] ; la nuit, seulement s'il est à l'heure ; jamais un rappel de la veille
+        .filter(({ late }) => late < WINDOW && (late < LATE || (nowMin >= QUIET[1] && nowMin < QUIET[0] && late <= nowMin)))
+        .sort((a, b) => a.late - b.late)
+        .filter(({ late }, i) => i === 0 || late < LATE)
+        .map(({ s }) => s);
   if (!due.length) continue;
   webpush.setVapidDetails(c.subject, c.vapid.publicKey, c.vapid.privateKey);
   for (const s of due) {

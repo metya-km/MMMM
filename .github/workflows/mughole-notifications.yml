@@ -6,7 +6,7 @@ name: MUGHole OS — notifications
 
 on:
   schedule:
-    - cron: '4,19,34,49 * * * *' # toutes les 15 minutes
+    - cron: '4,19,34,49 * * * *' # demandé toutes les 15 min ; en vrai GitHub passe 3 à 7 fois par jour
   workflow_dispatch:
     inputs:
       test:
@@ -18,13 +18,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: mughole-notifications
+  # Le test a sa propre file : il part tout de suite, même si un passage attend un rappel.
+  group: mughole-notifications-${{ github.event_name }}
   cancel-in-progress: false
 
 jobs:
   envoyer:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 350 # un passage peut attendre le prochain rappel pour l'envoyer à l'heure
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,6 +52,7 @@ jobs:
           MUGHOLE_PUSH: ${{ secrets.MUGHOLE_PUSH }}
           TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.test && 'true' || 'false' }}
           STATE_FILE: state.json
+          WAIT_MINUTES: 330
         run: node push-send.mjs
 
       - name: Garder l’heure de ce passage

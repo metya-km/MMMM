@@ -23,8 +23,11 @@ if (!blobs.length) {
   process.exit(0);
 }
 
-const now = new Date(process.env.NOW || Date.now());
 const minute = (d) => Math.floor(d.getTime() / 60000);
+// GitHub ne passe que 3 à 7 fois par jour : un passage ATTEND donc le prochain rappel s'il tombe dans les WAIT_MINUTES,
+// l'envoie à l'heure, puis s'arrête. Sans WAIT_MINUTES (tests), un seul tour.
+const WAIT = test ? 0 : Number(process.env.WAIT_MINUTES || 0);
+const TICK = Number(process.env.TICK_MS || 20_000);
 let since = null;
 if (STATE_FILE && fs.existsSync(STATE_FILE)) {
   try {
@@ -34,10 +37,15 @@ if (STATE_FILE && fs.existsSync(STATE_FILE)) {
     /* état illisible : on repart de la fenêtre par défaut */
   }
 }
-const span = since ? minute(now) - minute(since) : DEFAULT_WINDOW;
-const WINDOW = Math.max(0, Math.min(MAX_WINDOW, span));
 let sent = 0;
 let failed = 0;
+const hosts = new Set();
+
+/** Un tour : envoie ce qui est dû depuis `since`. Rend le nombre de minutes avant le prochain rappel (Infinity si aucun). */
+async function pass(now) {
+const span = since ? minute(now) - minute(since) : DEFAULT_WINDOW;
+const WINDOW = Math.max(0, Math.min(MAX_WINDOW, span));
+let next = Infinity;
 for (const b of blobs) {
   let c;
   try {
@@ -54,6 +62,10 @@ for (const b of blobs) {
   );
   const date = `${parts.year}-${parts.month}-${parts.day}`;
   const nowMin = Number(parts.hour) * 60 + Number(parts.minute);
+  for (const x of c.slots || []) {
+    const [h, m] = String(x.time).split(':').map(Number);
+    next = Math.min(next, (h * 60 + m - nowMin + 1439) % 1440 + 1);
+  }
   const due = test
     ? [{ id: 'test', title: 'Test MUGHole OS', body: 'Les notifications arrivent même app fermée. 💛' }]
     : (c.slots || [])
@@ -70,8 +82,9 @@ for (const b of blobs) {
   webpush.setVapidDetails(c.subject, c.vapid.publicKey, c.vapid.privateKey);
   for (const s of due) {
     try {
-      await webpush.sendNotification(c.sub, JSON.stringify({ ...s, date, threshold: c.threshold }), { TTL: 3600, urgency: 'high' });
+      await webpush.sendNotification(c.sub, JSON.stringify({ ...s, date, threshold: c.threshold }), { TTL: 3 * 3600, urgency: 'high' });
       sent++;
+      hosts.add(/^https:\/\/[^/]*apple\.com\//.test(c.sub.endpoint || '') ? 'Apple (iPhone, iPad, Mac)' : 'un autre appareil (PC ou Android)');
     } catch (e) {
       failed++;
       const code = e && e.statusCode;
@@ -79,6 +92,20 @@ for (const b of blobs) {
     }
   }
 }
+since = now;
 if (STATE_FILE && !test) fs.writeFileSync(STATE_FILE, JSON.stringify({ last: now.toISOString() }));
-console.log(`${sent} notification(s) envoyée(s)${failed ? `, ${failed} échec(s)` : ''}.`);
+return next;
+}
+
+const start = Date.now();
+const clock = () => new Date((process.env.NOW ? new Date(process.env.NOW).getTime() : start) + (Date.now() - start) * Number(process.env.SPEED || 1));
+const end = minute(clock()) + WAIT;
+let next = await pass(clock());
+if (WAIT && minute(clock()) + next <= end) console.log('Un rappel arrive bientôt : ce passage l’attend pour l’envoyer à l’heure.');
+while (minute(clock()) + next <= end) {
+  await new Promise((r) => setTimeout(r, TICK));
+  const now = clock();
+  if (minute(now) > minute(since)) next = await pass(now);
+}
+console.log(`${sent} notification(s) envoyée(s)${failed ? `, ${failed} échec(s)` : ''}${hosts.size ? ` vers ${[...hosts].join(' et ')}` : ''}.`);
 if (failed && !sent) process.exit(1);
